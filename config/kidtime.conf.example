@@ -1,0 +1,41 @@
+# kidtime configuration.
+# Must be owned by root and not group/world-writable, or the service refuses it.
+# Changes are picked up automatically within one poll interval.
+
+[kidtime]
+# Log what would happen instead of notifying or logging anyone out.
+# Leave this on until `journalctl -u kidtime -f` looks right, then set to "no".
+dry_run = yes
+# How often to check sessions, in seconds (5-30).
+poll_seconds = 15
+# Warn this many minutes before logout.
+warn_minutes = 5, 1
+# Seconds of notice for someone who logs in with no time left (e.g. outside hours).
+grace_seconds = 30
+# "any": time counts while the user has any login session (including a locked screen).
+# "active": only while their session is in the foreground (fast user switching).
+count_sessions = any
+# Members of these groups are never touched. sudo and wheel are always protected.
+#protected_groups = sudo, wheel, admin
+# Accounts below this UID are never touched. Can be raised, never below 1000.
+#min_uid = 1000
+
+# One section per limited user: [user USERNAME]
+#
+# daily_minutes  = number of minutes per day, or "unlimited"
+# allowed_hours  = HH:MM-HH:MM[, HH:MM-HH:MM...], "any" or "none"
+#                  ranges cannot cross midnight; 24:00 is allowed as an end time
+#
+# Add .weekday, .weekend or .mon ... .sun to a key to override it for those days.
+# The most specific setting wins.
+
+#[user alice]
+#daily_minutes = 120
+#daily_minutes.weekend = 180
+#allowed_hours = 07:00-08:00, 15:00-20:00
+#allowed_hours.weekend = 08:00-21:00
+#allowed_hours.fri = 15:00-21:30
+
+#[user bob]
+#daily_minutes = 90
+#allowed_hours = any

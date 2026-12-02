@@ -1,0 +1,27 @@
+[Unit]
+Description=kidtime - per-user login time limits
+Documentation=file:///usr/local/lib/kidtime/README.md
+After=systemd-logind.service dbus.service
+
+[Service]
+Type=simple
+ExecStart=/usr/local/bin/kidtime daemon
+ExecReload=/bin/kill -HUP $MAINPID
+Restart=always
+RestartSec=5
+StateDirectory=kidtime
+StateDirectoryMode=0755
+# Hardening. Root is still needed for loginctl terminate-user and for dropping to
+# the user's UID (setpriv) to show desktop notifications.
+ProtectSystem=strict
+ProtectHome=read-only
+PrivateTmp=yes
+NoNewPrivileges=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictRealtime=yes
+LockPersonality=yes
+
+[Install]
+WantedBy=multi-user.target
