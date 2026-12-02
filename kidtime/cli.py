@@ -1,4 +1,4 @@
-"""Command line interface: status, extend, reset, check, daemon."""
+"""Command line interface: status, extend, reset, check, daemon, tray."""
 from __future__ import annotations
 
 import argparse
@@ -72,6 +72,8 @@ def build_parser() -> argparse.ArgumentParser:
     d.add_argument("--dry-run", action="store_true",
                    help="log what would happen instead of notifying/terminating")
     d.add_argument("--once", action="store_true", help="run a single poll and exit")
+
+    sub.add_parser("tray", help="show your remaining time in the panel (started at login)")
     return p
 
 
@@ -221,10 +223,20 @@ def cmd_daemon(args) -> int:
     return 0
 
 
+def cmd_tray(args) -> int:
+    logging.basicConfig(level=logging.WARNING, format="kidtime tray: %(message)s")
+    from .tray import run  # imports Qt, so only when needed
+    try:
+        return run(args.config)
+    except ImportError as e:
+        raise CLIError(str(e)) from None
+
+
 COMMANDS = {
     "status": cmd_status,
     "extend": cmd_extend,
     "reset": cmd_reset,
     "check": cmd_check,
     "daemon": cmd_daemon,
+    "tray": cmd_tray,
 }

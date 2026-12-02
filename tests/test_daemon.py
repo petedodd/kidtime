@@ -158,6 +158,115 @@ class DaemonTests(FakeLoginctlTestCase):
         d.tick(now=tomorrow, mono=135.0)
         self.assertEqual(self.used(d, day=tomorrow), 15)
 
+    # -- graceful logout ----------------------------------------------------
+
+    def leave(self, name):
+        """Make `name`'s sessions disappear, as a desktop logging out would."""
+        def fn(db):
+            db["sessions"] = {i: p for i, p in db["sessions"].items() if p["Name"] != name}
+        self.update_db(fn)
+
+    def test_asks_desktop_to_log_out_before_forcing(self):
+        self.set_sessions({"2": session("alice", 1001)})
+        d = self.make_daemon(CONFIG)
+        self.notifier.logout_ok = True
+        self.notifier.on_logout = self.leave
+        self.run_ticks(d, 660)
+        self.assertEqual(self.notifier.logout_requests, ["alice"])
+        self.assertEqual(self.terminate_calls(), [])
+
+    def test_forces_logout_when_desktop_does_not_leave(self):
+        self.set_sessions({"2": session("alice", 1001)})
+        d = self.make_daemon(CONFIG)  # logout_timeout defaults to 20s
+        self.notifier.logout_ok = True
+        self.run_ticks(d, 615)
+        self.assertEqual(self.notifier.logout_requests, ["alice"])
+        self.assertEqual(self.terminate_calls(), [])
+        self.run_ticks(d, 15, offset=630)
+        self.assertEqual(self.terminate_calls(), [["terminate-user", "alice"]])
+        self.assertEqual(self.notifier.logout_requests, ["alice"])
+
+    def test_forces_logout_at_once_when_no_desktop_answers(self):
+        self.set_sessions({"2": session("alice", 1001)})
+        d = self.make_daemon(CONFIG)
+        self.run_ticks(d, 600)
+        self.assertEqual(self.notifier.logout_requests, ["alice"])
+        self.assertEqual(self.terminate_calls(), [["terminate-user", "alice"]])
+
+    def test_logout_timeout_zero_skips_logout_request(self):
+        self.set_sessions({"2": session("alice", 1001)})
+        d = self.make_daemon(CONFIG.replace("[kidtime]", "[kidtime]\nlogout_timeout = 0"))
+        self.notifier.logout_ok = True
+        self.run_ticks(d, 600)
+        self.assertEqual(self.notifier.logout_requests, [])
+        self.assertEqual(self.terminate_calls(), [["terminate-user", "alice"]])
+
+    def test_relogin_after_clean_logout_gets_grace_notice(self):
+        self.set_sessions({"2": session("alice", 1001)})
+        d = self.make_daemon(CONFIG)
+        self.notifier.logout_ok = True
+        self.notifier.on_logout = self.leave
+        self.run_ticks(d, 630)
+        self.set_sessions({"5": session("alice", 1001)})
+        self.run_ticks(d, 0, offset=645)
+        self.assertEqual(self.titles()[-1], "Time is up")
+        self.assertEqual(len(self.notifier.logout_requests), 1)
+
+    def test_dry_run_logs_logout_request(self):
+        self.set_sessions({"2": session("alice", 1001)})
+        d = self.make_daemon(CONFIG.replace("daily_minutes = 10", "daily_minutes = 0"), dry_run=True)
+        with self.assertLogs("kidtime", "INFO") as logs:
+            self.run_ticks(d, 60)
+        self.assertIn("DRY-RUN: would ask alice's desktop to log out", "\n".join(logs.output))
+        self.assertEqual(self.notifier.logout_requests, [])
+        self.assertEqual(self.terminate_calls(), [])
+
+    # -- login screen recovery ----------------------------------------------
+
+    def kick_alice(self, sessions, active="2", config=CONFIG):
+        self.set_sessions(sessions, active=active)
+        d = self.make_daemon(config.replace("daily_minutes = 10", "daily_minutes = 0"))
+        with self.assertLogs("kidtime", "INFO") as self.logs:
+            self.run_ticks(d, 0)  # outside hours: grace notice
+            self.run_ticks(d, 0, offset=30)  # nothing answers the logout request: terminate
+            self.assertEqual(len(self.terminate_calls()), 1)
+            return d
+
+    def test_switches_to_greeter_after_logout(self):
+        d = self.kick_alice({"2": session("alice", 1001), "9": session("sddm", 990, cls="greeter",
+                                                                       state="online")})
+        self.run_ticks(d, 0, offset=45)
+        self.assertEqual(self.calls("activate"), [["activate", "9"]])
+        self.run_ticks(d, 300, offset=60)
+        self.assertEqual(len(self.calls("activate")), 1)
+
+    def test_switches_to_other_users_session_if_no_greeter(self):
+        d = self.kick_alice({"2": session("alice", 1001), "4": session("bob", 1002, state="online")})
+        self.run_ticks(d, 0, offset=45)
+        self.assertEqual(self.calls("activate"), [["activate", "4"]])
+
+    def test_leaves_seat_alone_when_something_is_in_front(self):
+        d = self.kick_alice({"2": session("alice", 1001), "9": session("sddm", 990, cls="greeter")},
+                            active="9")
+        self.run_ticks(d, 300, offset=45)
+        self.assertEqual(self.calls("activate"), [])
+        self.assertEqual(self.calls("systemctl"), [])
+
+    def test_restarts_display_manager_when_seat_stays_empty(self):
+        d = self.kick_alice({"2": session("alice", 1001)})
+        self.run_ticks(d, 15, offset=45)  # greeter may still be starting
+        self.assertEqual(self.calls("systemctl"), [])
+        self.run_ticks(d, 300, offset=75)
+        self.assertEqual(self.calls("systemctl"), [["systemctl", "restart", "display-manager.service"]])
+
+    def test_no_recovery_for_tty_sessions_or_when_disabled(self):
+        d = self.kick_alice({"2": session("alice", 1001, type_="tty", tty="tty3")})
+        self.run_ticks(d, 300, offset=45)
+        d = self.kick_alice({"2": session("alice", 1001)},
+                            config=CONFIG.replace("[kidtime]", "[kidtime]\nrecover_login_screen = no"))
+        self.run_ticks(d, 300, offset=45)
+        self.assertEqual(self.calls("activate") + self.calls("systemctl"), [])
+
     def test_failed_terminate_is_retried(self):
         self.set_sessions({"2": session("alice", 1001)}, fail=["terminate-user"])
         d = self.make_daemon(CONFIG.replace("daily_minutes = 10", "daily_minutes = 0"))

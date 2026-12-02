@@ -5,11 +5,14 @@ No PAM changes: kidtime watches sessions and ends them when time runs out.
 
 - Allowed hours and a daily minute budget per user, with weekday/weekend/per-day overrides
 - Warnings at 5 and 1 minutes (desktop popup via `notify-send`, and a message on text terminals)
-- `loginctl terminate-user` when time runs out; logging in again with no time left gets a short grace notice and is logged out again
+- Remaining time shown as a panel/tray icon (green, then amber under 15 minutes, red under 5)
+- When time runs out the desktop is asked to log out normally, so the login screen comes back
+  for the next person; `loginctl terminate-user` only if that hasn't worked after 20 seconds
+- Logging in again with no time left gets a short grace notice and is logged out again
 - `kidtime status`, `kidtime extend`, `kidtime reset`, `kidtime check`
 - Dry-run mode, on by default after install
 
-Tested on CachyOS/Arch. The installer also handles Debian, Ubuntu and Linux Mint (plus Fedora and openSUSE). Needs systemd, Python ≥ 3.8, `setpriv` (util-linux) and `notify-send` (libnotify).
+Tested on CachyOS/Arch. The installer also handles Debian, Ubuntu and Linux Mint (plus Fedora and openSUSE). Needs systemd, Python ≥ 3.8, `setpriv` (util-linux), `notify-send` (libnotify), `dbus-send` and, for the panel icon, PyQt6 (or PySide6/PyQt5).
 
 ## Safety rules
 
@@ -24,13 +27,14 @@ These are checked again right before every termination. The service refuses to s
 ## Install / uninstall
 
 ```sh
-sudo ./install.sh            # --no-deps, --no-start
+sudo ./install.sh            # --no-deps, --no-start, --no-tray
 sudo ./uninstall.sh          # keeps /etc/kidtime and /var/lib/kidtime
 sudo ./uninstall.sh --purge  # removes those too
 ```
 
 Files: `/usr/local/lib/kidtime/`, `/usr/local/bin/kidtime`, `/etc/kidtime/kidtime.conf`,
-`/etc/systemd/system/kidtime.service`, state in `/var/lib/kidtime/state.json`.
+`/etc/systemd/system/kidtime.service`, `/etc/xdg/autostart/kidtime-tray.desktop`,
+state in `/var/lib/kidtime/state.json`.
 
 ## Configure
 
@@ -64,6 +68,38 @@ sudo kidtime reset alice             # clear today's usage and extensions
 ```
 
 Usage resets at midnight. Time spent suspended is not counted.
+
+## Panel icon
+
+Every user's desktop session starts `kidtime tray` (from `/etc/xdg/autostart`). It exits
+straight away for anyone kidtime doesn't limit. For a limited user it shows minutes left
+(`45`), or whole hours over an hour (`2h`), with the exact time and logout time on hover.
+It is hidden on days with no limit.
+
+It is a standard tray icon: native on KDE Plasma and Cinnamon (Linux Mint). On GNOME it
+needs the AppIndicator extension, which Ubuntu enables by default. If Plasma tucks it
+into the hidden-icons arrow, right-click the tray > Configure System Tray > Entries and
+set kidtime to "Always shown".
+
+## Logging out
+
+When time is up, kidtime first asks the desktop to log out over D-Bus, the same as
+choosing "Log out" without a confirmation (KDE Plasma, GNOME, Cinnamon, MATE and Xfce are
+supported). Applications can still save or ask about unsaved work. If the session is still
+there after `logout_timeout` seconds (default 20), it is ended with `loginctl terminate-user`.
+
+Forcing a desktop session closed can leave the screen black: the display stays on the dead
+session's virtual terminal, or the login screen doesn't come back. So after any logout,
+kidtime watches that seat (`recover_login_screen = yes`):
+
+- if nothing is in the foreground, it switches to the login screen (`loginctl activate`),
+  or to another user's (locked) session on that seat if there is no login screen;
+- if after 30 seconds there is still no login screen and nobody else is on that seat, it
+  restarts the display manager. This never happens while another session is on that seat.
+
+What happened is logged: `journalctl -u kidtime | grep seat`. If a black screen still
+happens, check whether Ctrl+Alt+F1 (or F2) brings the login screen back. Then send
+`journalctl -b -u kidtime -u sddm` (or `-u gdm`/`-u lightdm`).
 
 ## Tests
 

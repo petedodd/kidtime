@@ -1,7 +1,9 @@
 """A stand-in for loginctl, driven by a JSON file named in $FAKE_LOGINCTL_DB.
 
 The JSON holds {"sessions": {id: {property: value}}, "calls": [[argv...]], "fail": [cmd]}.
-Every invocation is appended to "calls"; terminate-user removes the user's sessions.
+and "seats": {seat: active session id}. Every invocation is appended to "calls";
+terminate-user removes the user's sessions. Invoked as ["systemctl", ...] it stands in
+for systemctl and only records the call.
 """
 import json
 import os
@@ -34,6 +36,16 @@ def main(argv):
     elif cmd == "terminate-user":
         for sid in [s for s, p in sessions.items() if p.get("Name") == args[1]]:
             del sessions[sid]
+    elif cmd == "show-seat":
+        print(db.get("seats", {}).get(args[1], ""))  # only "-p ActiveSession --value" is used
+    elif cmd == "activate":
+        if args[1] not in sessions:
+            print(f"No session '{args[1]}' known", file=sys.stderr)
+            rc = 1
+        else:
+            db.setdefault("seats", {})[sessions[args[1]].get("Seat", "")] = args[1]
+    elif cmd == "systemctl":
+        pass
     else:
         print(f"Unknown command verb '{cmd}'.", file=sys.stderr)
         rc = 1

@@ -12,6 +12,14 @@ poll_seconds = 15
 warn_minutes = 5, 1
 # Seconds of notice for someone who logs in with no time left (e.g. outside hours).
 grace_seconds = 30
+# When time runs out, first ask the desktop to log out normally (like choosing
+# "Log out"), so the login screen comes back cleanly. If the session is still there
+# this many seconds later it is forced closed. 0 = always force at once (old behaviour).
+logout_timeout = 20
+# After a logout, check that the screen shows the login screen. If it is left on a
+# dead (black) screen, switch to the login screen; if there is no login screen at all
+# and nobody else is on that screen, restart the display manager.
+recover_login_screen = yes
 # "any": time counts while the user has any login session (including a locked screen).
 # "active": only while their session is in the foreground (fast user switching).
 count_sessions = any

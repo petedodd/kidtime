@@ -35,15 +35,25 @@ class FakeUserDB:
 class RecordingNotifier:
     def __init__(self):
         self.sent = []
+        self.logout_requests = []
+        self.logout_ok = False  # whether a desktop "accepts" logout requests
+        self.on_logout = None  # called with the account name when one is accepted
 
     def notify(self, account, sessions, title, body):
         self.sent.append((account.name, title, body))
 
+    def request_logout(self, account, sessions):
+        self.logout_requests.append(account.name)
+        if self.logout_ok and self.on_logout:
+            self.on_logout(account.name)
+        return self.logout_ok
 
-def session(name, uid, state="active", cls="user", type_="wayland", tty="", display=""):
+
+def session(name, uid, state="active", cls="user", type_="wayland", tty="", display="",
+            seat="seat0"):
     return {"Name": name, "User": str(uid), "State": state, "Class": cls, "Type": type_,
             "Remote": "no", "Active": "yes" if state == "active" else "no",
-            "TTY": tty, "Display": display}
+            "TTY": tty, "Display": display, "Seat": seat if cls in ("user", "greeter") else ""}
 
 
 class FakeLoginctlTestCase(unittest.TestCase):
@@ -54,17 +64,33 @@ class FakeLoginctlTestCase(unittest.TestCase):
         self.addCleanup(shutil.rmtree, self.tmp)
         self.db_path = os.path.join(self.tmp, "loginctl.json")
         self.loginctl = os.path.join(self.tmp, "loginctl")
-        with open(self.loginctl, "w") as f:
-            f.write(f"#!{sys.executable}\nimport sys\nsys.path.insert(0, {HERE!r})\n"
-                    "import fake_loginctl\nsys.exit(fake_loginctl.main(sys.argv[1:]))\n")
-        os.chmod(self.loginctl, stat.S_IRWXU)
+        self.systemctl = os.path.join(self.tmp, "systemctl")
+        for path, prefix in ((self.loginctl, ""), (self.systemctl, "'systemctl', ")):
+            with open(path, "w") as f:
+                f.write(f"#!{sys.executable}\nimport sys\nsys.path.insert(0, {HERE!r})\n"
+                        f"import fake_loginctl\nsys.exit(fake_loginctl.main([{prefix}*sys.argv[1:]]))\n")
+            os.chmod(path, stat.S_IRWXU)
         os.environ["FAKE_LOGINCTL_DB"] = self.db_path
         self.addCleanup(os.environ.pop, "FAKE_LOGINCTL_DB", None)
         self.set_sessions({})
 
-    def set_sessions(self, sessions, fail=()):
+    def set_sessions(self, sessions, fail=(), active=None):
+        """`active` is seat0's ActiveSession; by default the first user session there."""
+        if active is None:
+            active = next((i for i, p in sessions.items()
+                           if p.get("Seat") == "seat0" and p.get("Class") == "user"), "")
         with open(self.db_path, "w") as f:
-            json.dump({"sessions": sessions, "calls": [], "fail": list(fail)}, f)
+            json.dump({"sessions": sessions, "calls": [], "fail": list(fail),
+                       "seats": {"seat0": active}}, f)
+
+    def update_db(self, fn):
+        db = self.db()
+        fn(db)
+        with open(self.db_path, "w") as f:
+            json.dump(db, f)
+
+    def calls(self, verb):
+        return [c for c in self.db()["calls"] if c[0] == verb]
 
     def db(self):
         with open(self.db_path) as f:
@@ -77,5 +103,5 @@ class FakeLoginctlTestCase(unittest.TestCase):
         config = parse_config(config_text)
         config.state_dir = os.path.join(self.tmp, "state")
         self.notifier = RecordingNotifier()
-        return Daemon(config, Logind(self.loginctl), self.notifier, userdb or FakeUserDB(),
+        return Daemon(config, Logind(self.loginctl, systemctl=self.systemctl), self.notifier, userdb or FakeUserDB(),
                       store=StateStore(config.state_dir), dry_run=dry_run, check_perms=False)

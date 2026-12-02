@@ -28,6 +28,8 @@ class UserState:
     warned: List[int] = field(default_factory=list)
     # Epoch seconds at which sessions get terminated, once time has run out.
     kick_at: Optional[float] = None
+    # Epoch seconds at which the desktop was asked to log out (kick_at is then the deadline).
+    logout_requested_at: Optional[float] = None
 
     @classmethod
     def from_dict(cls, d: dict) -> "UserState":
@@ -37,6 +39,8 @@ class UserState:
             override_until=float(d.get("override_until", 0)),
             warned=[int(w) for w in d.get("warned", [])],
             kick_at=None if d.get("kick_at") is None else float(d["kick_at"]),
+            logout_requested_at=(None if d.get("logout_requested_at") is None
+                                 else float(d["logout_requested_at"])),
         )
 
 

@@ -10,7 +10,8 @@ from typing import Dict, List, Optional
 log = logging.getLogger(__name__)
 
 SESSION_ID_RE = re.compile(r"^[A-Za-z0-9_-]+$")
-PROPERTIES = ("Id", "Name", "User", "State", "Class", "Type", "Remote", "Active", "TTY", "Display")
+PROPERTIES = ("Id", "Name", "User", "State", "Class", "Type", "Remote", "Active", "TTY", "Display",
+              "Seat")
 
 
 class LoginctlError(Exception):
@@ -29,6 +30,7 @@ class Session:
     active: bool
     tty: str
     display: str
+    seat: str = ""
 
     @classmethod
     def from_props(cls, p: Dict[str, str]) -> "Session":
@@ -47,6 +49,7 @@ class Session:
             active=p.get("Active") == "yes",
             tty=p.get("TTY", ""),
             display=p.get("Display", ""),
+            seat=p.get("Seat", ""),
         )
 
     def counts(self, mode: str = "any") -> bool:
@@ -63,12 +66,14 @@ class Session:
 
 
 class Logind:
-    def __init__(self, binary: str = "loginctl", timeout: float = 15):
+    def __init__(self, binary: str = "loginctl", timeout: float = 15,
+                 systemctl: str = "systemctl"):
         self.binary = binary
         self.timeout = timeout
+        self.systemctl = systemctl
 
-    def _run(self, *args: str) -> str:
-        cmd = [self.binary, "--no-pager", *args]
+    def _run(self, *args: str, binary: Optional[str] = None) -> str:
+        cmd = [binary or self.binary, "--no-pager", *args]
         try:
             p = subprocess.run(cmd, capture_output=True, text=True, timeout=self.timeout)
         except (OSError, subprocess.TimeoutExpired) as e:
@@ -108,3 +113,18 @@ class Logind:
 
     def terminate_user(self, name: str) -> None:
         self._run("terminate-user", name)
+
+    def active_session(self, seat: str) -> str:
+        """The id of the session in the foreground on `seat`, or "" if there is none."""
+        if not SESSION_ID_RE.match(seat):
+            raise LoginctlError(f"invalid seat name {seat!r}")
+        return self._run("show-seat", seat, "-p", "ActiveSession", "--value").strip()
+
+    def activate(self, session_id: str) -> None:
+        """Bring a session to the foreground (switches to its VT)."""
+        if not SESSION_ID_RE.match(session_id):
+            raise LoginctlError(f"invalid session id {session_id!r}")
+        self._run("activate", session_id)
+
+    def restart_display_manager(self) -> None:
+        self._run("restart", "display-manager.service", binary=self.systemctl)

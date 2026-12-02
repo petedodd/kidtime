@@ -8,6 +8,7 @@ BIN=$PREFIX/bin/kidtime
 CONFDIR=/etc/kidtime
 STATEDIR=/var/lib/kidtime
 UNIT=/etc/systemd/system/kidtime.service
+AUTOSTART=/etc/xdg/autostart/kidtime-tray.desktop
 
 PURGE=0
 for arg in "$@"; do
@@ -28,7 +29,7 @@ if [[ -e $UNIT ]]; then
 fi
 
 echo "==> Removing $BIN and $LIBDIR"
-rm -f "$BIN"
+rm -f "$BIN" "$AUTOSTART"
 rm -rf "$LIBDIR"
 
 if ((PURGE)); then

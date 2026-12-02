@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=kidtime
+Comment=Shows how much computer time you have left today
+Exec=/usr/local/bin/kidtime tray
+Icon=appointment-soon
+Terminal=false
+NoDisplay=true
+X-GNOME-Autostart-enabled=true
+X-KDE-autostart-phase=2

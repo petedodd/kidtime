@@ -23,6 +23,7 @@ RANGE_RE = re.compile(r"^(\d{1,2}):(\d{2})\s*-\s*(\d{1,2}):(\d{2})$")
 GENERAL_KEYS = {
     "dry_run", "poll_seconds", "warn_minutes", "grace_seconds",
     "count_sessions", "protected_groups", "min_uid", "state_dir",
+    "logout_timeout", "recover_login_screen",
 }
 USER_KEYS = ("daily_minutes", "allowed_hours")
 
@@ -57,6 +58,10 @@ class Config:
     warn_minutes: List[int] = field(default_factory=lambda: [5, 1])
     grace_seconds: int = 30
     count_sessions: str = "any"
+    # Seconds between asking the desktop to log out and forcing it; 0 = force at once.
+    logout_timeout: int = 20
+    # After a logout, make sure the seat ends up showing the login screen.
+    recover_login_screen: bool = True
     protected_groups: Tuple[str, ...] = DEFAULT_PROTECTED_GROUPS
     min_uid: int = MIN_UID_FLOOR
     state_dir: str = DEFAULT_STATE_DIR
@@ -132,11 +137,14 @@ def _parse_general(cfg: Config, section: configparser.SectionProxy) -> None:
     for key in section:
         if key not in GENERAL_KEYS:
             raise ConfigError(f"[kidtime]: unknown setting {key!r}")
-    if "dry_run" in section:
-        try:
-            cfg.dry_run = section.getboolean("dry_run")
-        except ValueError:
-            raise ConfigError("[kidtime] dry_run: expected yes/no") from None
+    for key in ("dry_run", "recover_login_screen"):
+        if key in section:
+            try:
+                setattr(cfg, key, section.getboolean(key))
+            except ValueError:
+                raise ConfigError(f"[kidtime] {key}: expected yes/no") from None
+    if "logout_timeout" in section:
+        cfg.logout_timeout = _int(section, "logout_timeout", 0, 300)
     if "poll_seconds" in section:
         # Must stay well under a minute so the 1-minute warning can fire.
         cfg.poll_seconds = _int(section, "poll_seconds", 5, 30)
