@@ -107,7 +107,7 @@ say "Installing package to $LIBDIR"
 rm -rf "$LIBDIR"
 install -d -m 0755 "$LIBDIR/kidtime"
 install -m 0644 "$SRC"/kidtime/*.py "$LIBDIR/kidtime/"
-install -m 0644 "$SRC/README.md" "$LIBDIR/README.md"
+install -m 0644 "$SRC/README.md" "$SRC/LICENSE" "$LIBDIR/"
 
 say "Installing $BIN"
 install -d -m 0755 "$(dirname "$BIN")"

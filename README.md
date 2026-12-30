@@ -14,6 +14,11 @@ No PAM changes: kidtime watches sessions and ends them when time runs out.
 
 Tested on CachyOS/Arch. The installer also handles Debian, Ubuntu and Linux Mint (plus Fedora and openSUSE). Needs systemd, Python ≥ 3.8, `setpriv` (util-linux), `notify-send` (libnotify), `dbus-send` and, for the panel icon, PyQt6 (or PySide6/PyQt5).
 
+kidtime is a personal project, provided without warranty. It runs as root and ends login
+sessions, which can lose unsaved work, so try it in dry-run mode first. It works entirely on
+the local machine and makes no network connections, apart from installing missing packages
+with your package manager during install.
+
 ## Safety rules
 
 kidtime will never act on an account that is:
@@ -27,6 +32,8 @@ These are checked again right before every termination. The service refuses to s
 ## Install / uninstall
 
 ```sh
+git clone https://github.com/petedodd/kidtime.git
+cd kidtime
 sudo ./install.sh            # --no-deps, --no-start, --no-tray
 sudo ./uninstall.sh          # keeps /etc/kidtime and /var/lib/kidtime
 sudo ./uninstall.sh --purge  # removes those too
@@ -98,8 +105,10 @@ kidtime watches that seat (`recover_login_screen = yes`):
   restarts the display manager. This never happens while another session is on that seat.
 
 What happened is logged: `journalctl -u kidtime | grep seat`. If a black screen still
-happens, check whether Ctrl+Alt+F1 (or F2) brings the login screen back. Then send
-`journalctl -b -u kidtime -u sddm` (or `-u gdm`/`-u lightdm`).
+happens, check whether Ctrl+Alt+F1 (or F2) brings the login screen back. Then include
+`journalctl -b -u kidtime -u sddm` (or `-u gdm`/`-u lightdm`) in a
+[GitHub issue](https://github.com/petedodd/kidtime/issues), after removing any usernames or
+other details you don't want to be public.
 
 ## Tests
 
@@ -116,3 +125,12 @@ touch no real sessions.
 Without PAM, a login can't be blocked before it happens. A user with no time left can log in but is
 logged out after `grace_seconds` (30 by default). This is a parental-control tool, not a security
 boundary against someone who has root.
+
+## License
+
+Copyright (C) 2026 PJ Dodd
+
+kidtime is free software: you can redistribute it and/or modify it under the terms of the
+GNU General Public License as published by the Free Software Foundation, either version 3 of
+the License, or (at your option) any later version. It comes with no warranty. See
+[LICENSE](LICENSE) for the full text.
